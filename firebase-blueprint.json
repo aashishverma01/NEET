@@ -1,0 +1,334 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User discipline targets, NEET exam goal, and focus streak state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID matching path userId" },
+        "displayName": { "type": "string", "description": "User display name (1..80 chars)" },
+        "dailyScreenLimitMinutes": { "type": "integer", "description": "Daily screen-time budget in minutes (15..720)" },
+        "dailyFocusTargetMinutes": { "type": "integer", "description": "Daily focus goal in minutes (15..720)" },
+        "neetTargetScore": { "type": "integer", "description": "Target NEET score out of 720 (100..720)" },
+        "neetExamDateIso": { "type": "string", "description": "ISO date YYYY-MM-DD for target NEET exam" },
+        "defaultCooldownSeconds": { "type": "integer", "description": "Default override friction cooldown in seconds (5..300)" },
+        "currentStreakDays": { "type": "integer", "description": "Consecutive focus days streak" },
+        "bestStreakDays": { "type": "integer", "description": "Best recorded focus streak" },
+        "lastFocusDateIso": { "type": "string", "description": "Last ISO date a focus session completed" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "dailyScreenLimitMinutes",
+        "dailyFocusTargetMinutes",
+        "neetTargetScore",
+        "neetExamDateIso",
+        "defaultCooldownSeconds",
+        "currentStreakDays",
+        "bestStreakDays",
+        "lastFocusDateIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FocusSession": {
+      "title": "FocusSession",
+      "description": "Recorded subject-wise Pomodoro, deep work, or custom focus session with exact active/pause timing and optional NEET chapter link.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "taskTitle": { "type": "string", "description": "Focused task name (1..120 chars)" },
+        "presetType": { "type": "string", "enum": ["POMODORO_25", "FOCUS_50", "DEEP_90", "CUSTOM"] },
+        "subjectTag": { "type": "string", "enum": ["PHYSICS", "CHEMISTRY", "BOTANY", "ZOOLOGY", "BIOLOGY", "GENERAL"] },
+        "chapterId": { "type": "string", "description": "Optional official NEET chapter ID" },
+        "chapterName": { "type": "string", "description": "Optional official NEET chapter display title" },
+        "plannedMinutes": { "type": "integer" },
+        "actualMinutes": { "type": "integer" },
+        "breakMinutes": { "type": "integer" },
+        "interruptionsCount": { "type": "integer" },
+        "startedAtMillis": { "type": "integer", "description": "Wall-clock session start timestamp in ms" },
+        "endedAtMillis": { "type": "integer", "description": "Wall-clock session end timestamp in ms" },
+        "activeDurationSeconds": { "type": "integer", "description": "Exact accumulated active study seconds excluding pauses" },
+        "pauseDurationSeconds": { "type": "integer", "description": "Exact accumulated pause seconds" },
+        "completedEarly": { "type": "boolean", "description": "True when manually completed before reaching planned target duration" },
+        "pauseResumeIntervalsJson": { "type": "string", "description": "Serialized pause and resume timestamps for the session" },
+        "needsRecovery": { "type": "boolean", "description": "True when session was interrupted by reboot or unverified clock reset" },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "COMPLETED", "COMPLETED_EARLY", "INTERRUPTED", "ABANDONED"] },
+        "dateIso": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "taskTitle",
+        "presetType",
+        "subjectTag",
+        "plannedMinutes",
+        "actualMinutes",
+        "breakMinutes",
+        "interruptionsCount",
+        "status",
+        "dateIso",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppBlockRule": {
+      "title": "AppBlockRule",
+      "description": "Per-application restriction policy including limits, schedules, strict mode, and cooldowns.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "packageName": { "type": "string" },
+        "appLabel": { "type": "string" },
+        "blocked": { "type": "boolean" },
+        "strictMode": { "type": "boolean" },
+        "studySessionBlock": { "type": "boolean" },
+        "dailyLimitMinutes": { "type": "integer" },
+        "cooldownSeconds": { "type": "integer" },
+        "tempBlockUntilMillis": { "type": "integer" },
+        "scheduleEnabled": { "type": "boolean" },
+        "scheduleStartMinute": { "type": "integer" },
+        "scheduleEndMinute": { "type": "integer" },
+        "scheduleDaysCsv": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "packageName",
+        "appLabel",
+        "blocked",
+        "strictMode",
+        "studySessionBlock",
+        "dailyLimitMinutes",
+        "cooldownSeconds",
+        "tempBlockUntilMillis",
+        "scheduleEnabled",
+        "scheduleStartMinute",
+        "scheduleEndMinute",
+        "scheduleDaysCsv",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BlockEventLog": {
+      "title": "BlockEventLog",
+      "description": "Audit log of app blocking interceptions, Deep Lock sessions, and emergency overrides.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "eventType": { "type": "string", "enum": ["BLOCK_TRIGGERED", "DEEP_LOCK_STARTED", "DEEP_LOCK_COMPLETED", "OVERRIDE_USED"] },
+        "packageName": { "type": "string" },
+        "appLabel": { "type": "string" },
+        "reason": { "type": "string" },
+        "durationMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "eventType",
+        "packageName",
+        "appLabel",
+        "reason",
+        "durationMinutes",
+        "createdAt"
+      ]
+    },
+    "NeetChapter": {
+      "title": "NeetChapter",
+      "description": "NEET syllabus chapter progress across Physics, Chemistry, and Biology.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subject": { "type": "string", "enum": ["PHYSICS", "CHEMISTRY", "BIOLOGY"] },
+        "unitName": { "type": "string" },
+        "chapterName": { "type": "string" },
+        "status": { "type": "string", "enum": ["NOT_STARTED", "IN_PROGRESS", "REVISED", "MASTERED"] },
+        "revisionCount": { "type": "integer" },
+        "confidenceLevel": { "type": "integer" },
+        "studyMinutes": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "subject",
+        "unitName",
+        "chapterName",
+        "status",
+        "revisionCount",
+        "confidenceLevel",
+        "studyMinutes",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NeetMockTest": {
+      "title": "NeetMockTest",
+      "description": "Logged NEET 720-mark mock examination score and subject breakdown.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "testName": { "type": "string" },
+        "physicsScore": { "type": "integer" },
+        "chemistryScore": { "type": "integer" },
+        "biologyScore": { "type": "integer" },
+        "totalScore": { "type": "integer" },
+        "accuracyPercent": { "type": "integer" },
+        "dateIso": { "type": "string" },
+        "reflection": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "testName",
+        "physicsScore",
+        "chemistryScore",
+        "biologyScore",
+        "totalScore",
+        "accuracyPercent",
+        "dateIso",
+        "reflection",
+        "createdAt"
+      ]
+    },
+    "ManualUsageLog": {
+      "title": "ManualUsageLog",
+      "description": "Explicitly user-entered screen-time fallback record when device usage sync is unavailable.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "appLabel": { "type": "string" },
+        "minutesSpent": { "type": "integer" },
+        "dateIso": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "appLabel",
+        "minutesSpent",
+        "dateIso",
+        "note",
+        "createdAt"
+      ]
+    },
+    "NeetSyllabusProgress": {
+      "title": "NeetSyllabusProgress",
+      "description": "Official NEET UG 2026 syllabus chapter progress tracking UNEXPOSED/EXPOSED/MASTERED status and completed topic IDs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "chapterId": { "type": "string" },
+        "classLevel": { "type": "integer", "enum": [11, 12] },
+        "subject": { "type": "string", "enum": ["PHYSICS", "CHEMISTRY", "BOTANY", "ZOOLOGY"] },
+        "chemistryBranch": { "type": "string", "enum": ["NONE", "PHYSICAL", "INORGANIC", "ORGANIC"] },
+        "officialUnit": { "type": "string" },
+        "chapterName": { "type": "string" },
+        "status": { "type": "string", "enum": ["UNEXPOSED", "EXPOSED", "MASTERED"] },
+        "completedTopicIds": { "type": "array", "items": { "type": "string" } },
+        "totalTopicCount": { "type": "integer" },
+        "revisionCount": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "chapterId",
+        "classLevel",
+        "subject",
+        "chemistryBranch",
+        "officialUnit",
+        "chapterName",
+        "status",
+        "completedTopicIds",
+        "totalTopicCount",
+        "revisionCount",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DeviceDailyTelemetry": {
+      "title": "DeviceDailyTelemetry",
+      "description": "Synchronized daily real Android device telemetry summary keyed deterministically by YYYY-MM-DD dateIso.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "dateIso": { "type": "string", "description": "ISO date YYYY-MM-DD matching document ID" },
+        "timeZoneId": { "type": "string" },
+        "totalScreenTimeMs": { "type": "integer" },
+        "unlockCount": { "type": "integer" },
+        "screenOnCount": { "type": "integer" },
+        "screenOffCount": { "type": "integer" },
+        "pickupEstimateCount": { "type": "integer" },
+        "appLaunchCount": { "type": "integer" },
+        "totalNotificationCount": { "type": "integer" },
+        "topAppsSummary": { "type": "string" },
+        "topNotifAppsSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId",
+        "dateIso",
+        "timeZoneId",
+        "totalScreenTimeMs",
+        "unlockCount",
+        "screenOnCount",
+        "screenOffCount",
+        "pickupEstimateCount",
+        "appLaunchCount",
+        "totalNotificationCount",
+        "topAppsSummary",
+        "topNotifAppsSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile, discipline targets, and streak metrics."
+    },
+    "/users/{userId}/focus_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/FocusSession" },
+      "description": "User focus sessions history and active session state."
+    },
+    "/users/{userId}/app_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AppBlockRule" },
+      "description": "User per-app blocking rules, daily limits, and schedules."
+    },
+    "/users/{userId}/block_events/{eventId}": {
+      "schema": { "$ref": "#/entities/BlockEventLog" },
+      "description": "Immutable blocking, Deep Lock, and override audit log."
+    },
+    "/users/{userId}/neet_chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/NeetChapter" },
+      "description": "Legacy user custom NEET chapters and revision tracking."
+    },
+    "/users/{userId}/syllabus_progress/{chapterId}": {
+      "schema": { "$ref": "#/entities/NeetSyllabusProgress" },
+      "description": "Official NEET UG 2026 syllabus chapter status and topic completion tracking."
+    },
+    "/users/{userId}/neet_tests/{testId}": {
+      "schema": { "$ref": "#/entities/NeetMockTest" },
+      "description": "User NEET mock test score logs."
+    },
+    "/users/{userId}/manual_usage_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ManualUsageLog" },
+      "description": "User manual screen-time entries distinct from live device UsageStatsManager telemetry."
+    },
+    "/users/{userId}/device_daily_telemetry/{dateIso}": {
+      "schema": { "$ref": "#/entities/DeviceDailyTelemetry" },
+      "description": "Real Android device daily screen-time, phone activity, and privacy-safe notification count summaries synced from local Room."
+    }
+  }
+}

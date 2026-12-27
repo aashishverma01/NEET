@@ -1,0 +1,458 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Helpers ---
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.dailyScreenLimitMinutes is int && data.dailyScreenLimitMinutes >= 15 && data.dailyScreenLimitMinutes <= 720 &&
+             data.dailyFocusTargetMinutes is int && data.dailyFocusTargetMinutes >= 15 && data.dailyFocusTargetMinutes <= 720 &&
+             data.neetTargetScore is int && data.neetTargetScore >= 100 && data.neetTargetScore <= 720 &&
+             data.neetExamDateIso is string && data.neetExamDateIso.size() >= 8 && data.neetExamDateIso.size() <= 20 &&
+             data.defaultCooldownSeconds is int && data.defaultCooldownSeconds >= 5 && data.defaultCooldownSeconds <= 300 &&
+             data.currentStreakDays is int && data.currentStreakDays >= 0 && data.currentStreakDays <= 3650 &&
+             data.bestStreakDays is int && data.bestStreakDays >= 0 && data.bestStreakDays <= 3650 &&
+             data.lastFocusDateIso is string && data.lastFocusDateIso.size() <= 20 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFocusSession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.taskTitle is string && data.taskTitle.size() >= 1 && data.taskTitle.size() <= 120 &&
+             data.presetType is string && data.presetType in ['POMODORO_25', 'FOCUS_50', 'DEEP_90', 'CUSTOM'] &&
+             data.subjectTag is string && data.subjectTag in ['GENERAL', 'PHYSICS', 'CHEMISTRY', 'BIOLOGY', 'BOTANY', 'ZOOLOGY'] &&
+             (!('chapterId' in data) || (data.chapterId is string && data.chapterId.size() <= 64)) &&
+             (!('chapterName' in data) || (data.chapterName is string && data.chapterName.size() <= 140)) &&
+             data.plannedMinutes is int && data.plannedMinutes >= 1 && data.plannedMinutes <= 360 &&
+             data.actualMinutes is int && data.actualMinutes >= 0 && data.actualMinutes <= 720 &&
+             data.breakMinutes is int && data.breakMinutes >= 0 && data.breakMinutes <= 60 &&
+             data.interruptionsCount is int && data.interruptionsCount >= 0 && data.interruptionsCount <= 500 &&
+             (!('startedAtMillis' in data) || (data.startedAtMillis is int && data.startedAtMillis >= 0)) &&
+             (!('endedAtMillis' in data) || (data.endedAtMillis is int && data.endedAtMillis >= 0)) &&
+             (!('activeDurationSeconds' in data) || (data.activeDurationSeconds is int && data.activeDurationSeconds >= 0 && data.activeDurationSeconds <= 86400)) &&
+             (!('pauseDurationSeconds' in data) || (data.pauseDurationSeconds is int && data.pauseDurationSeconds >= 0 && data.pauseDurationSeconds <= 86400)) &&
+             (!('completedEarly' in data) || data.completedEarly is bool) &&
+             (!('pauseResumeIntervalsJson' in data) || (data.pauseResumeIntervalsJson is string && data.pauseResumeIntervalsJson.size() <= 2000)) &&
+             (!('needsRecovery' in data) || data.needsRecovery is bool) &&
+             data.status is string && data.status in ['ACTIVE', 'PAUSED', 'COMPLETED', 'COMPLETED_EARLY', 'INTERRUPTED', 'ABANDONED'] &&
+             data.dateIso is string && data.dateIso.size() >= 8 && data.dateIso.size() <= 20 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppBlockRule(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 160 &&
+             data.appLabel is string && data.appLabel.size() >= 1 && data.appLabel.size() <= 100 &&
+             data.blocked is bool &&
+             data.strictMode is bool &&
+             data.studySessionBlock is bool &&
+             data.dailyLimitMinutes is int && data.dailyLimitMinutes >= 0 && data.dailyLimitMinutes <= 1440 &&
+             data.cooldownSeconds is int && data.cooldownSeconds >= 5 && data.cooldownSeconds <= 300 &&
+             data.tempBlockUntilMillis is int && data.tempBlockUntilMillis >= 0 &&
+             data.scheduleEnabled is bool &&
+             data.scheduleStartMinute is int && data.scheduleStartMinute >= 0 && data.scheduleStartMinute <= 1439 &&
+             data.scheduleEndMinute is int && data.scheduleEndMinute >= 0 && data.scheduleEndMinute <= 1439 &&
+             data.scheduleDaysCsv is string && data.scheduleDaysCsv.size() <= 30 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidBlockEventLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.eventType is string && data.eventType in ['BLOCK_TRIGGERED', 'DEEP_LOCK_STARTED', 'DEEP_LOCK_COMPLETED', 'OVERRIDE_USED'] &&
+             data.packageName is string && data.packageName.size() <= 160 &&
+             data.appLabel is string && data.appLabel.size() >= 1 && data.appLabel.size() <= 100 &&
+             data.reason is string && data.reason.size() <= 300 &&
+             data.durationMinutes is int && data.durationMinutes >= 0 && data.durationMinutes <= 1440 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidNeetChapter(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.subject is string && data.subject in ['PHYSICS', 'CHEMISTRY', 'BIOLOGY'] &&
+             data.unitName is string && data.unitName.size() >= 1 && data.unitName.size() <= 100 &&
+             data.chapterName is string && data.chapterName.size() >= 1 && data.chapterName.size() <= 140 &&
+             data.status is string && data.status in ['NOT_STARTED', 'IN_PROGRESS', 'REVISED', 'MASTERED'] &&
+             data.revisionCount is int && data.revisionCount >= 0 && data.revisionCount <= 100 &&
+             data.confidenceLevel is int && data.confidenceLevel >= 1 && data.confidenceLevel <= 5 &&
+             data.studyMinutes is int && data.studyMinutes >= 0 && data.studyMinutes <= 100000 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNeetMockTest(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.testName is string && data.testName.size() >= 1 && data.testName.size() <= 120 &&
+             data.physicsScore is int && data.physicsScore >= -45 && data.physicsScore <= 180 &&
+             data.chemistryScore is int && data.chemistryScore >= -45 && data.chemistryScore <= 180 &&
+             data.biologyScore is int && data.biologyScore >= -90 && data.biologyScore <= 360 &&
+             data.totalScore is int && data.totalScore >= -180 && data.totalScore <= 720 &&
+             data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+             data.dateIso is string && data.dateIso.size() >= 8 && data.dateIso.size() <= 20 &&
+             data.reflection is string && data.reflection.size() <= 500 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidManualUsageLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.appLabel is string && data.appLabel.size() >= 1 && data.appLabel.size() <= 100 &&
+             data.minutesSpent is int && data.minutesSpent >= 1 && data.minutesSpent <= 1440 &&
+             data.dateIso is string && data.dateIso.size() >= 8 && data.dateIso.size() <= 20 &&
+             data.note is string && data.note.size() <= 200 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidNeetSyllabusProgress(data, userId, chapterId) {
+      return data.userId is string && data.userId == userId &&
+             data.chapterId is string && data.chapterId == chapterId && data.chapterId.size() >= 1 && data.chapterId.size() <= 64 &&
+             data.classLevel is int && (data.classLevel == 11 || data.classLevel == 12) &&
+             data.subject is string && data.subject in ['PHYSICS', 'CHEMISTRY', 'BOTANY', 'ZOOLOGY'] &&
+             data.chemistryBranch is string && data.chemistryBranch in ['NONE', 'PHYSICAL', 'INORGANIC', 'ORGANIC'] &&
+             data.officialUnit is string && data.officialUnit.size() >= 1 && data.officialUnit.size() <= 120 &&
+             data.chapterName is string && data.chapterName.size() >= 1 && data.chapterName.size() <= 140 &&
+             data.status is string && data.status in ['UNEXPOSED', 'EXPOSED', 'MASTERED'] &&
+             data.completedTopicIds is list && data.completedTopicIds.size() <= 60 &&
+             (data.completedTopicIds.size() == 0 || data.completedTopicIds[0] is string) &&
+             data.totalTopicCount is int && data.totalTopicCount >= 1 && data.totalTopicCount <= 60 &&
+             data.revisionCount is int && data.revisionCount >= 0 && data.revisionCount <= 100 &&
+             data.notes is string && data.notes.size() <= 1000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDeviceDailyTelemetry(data, userId, dateIso) {
+      return data.userId is string && data.userId == userId &&
+             data.dateIso is string && data.dateIso == dateIso && data.dateIso.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+             data.timeZoneId is string && data.timeZoneId.size() >= 1 && data.timeZoneId.size() <= 80 &&
+             data.totalScreenTimeMs is int && data.totalScreenTimeMs >= 0 && data.totalScreenTimeMs <= 86400000 &&
+             data.unlockCount is int && data.unlockCount >= 0 && data.unlockCount <= 50000 &&
+             data.screenOnCount is int && data.screenOnCount >= 0 && data.screenOnCount <= 50000 &&
+             data.screenOffCount is int && data.screenOffCount >= 0 && data.screenOffCount <= 50000 &&
+             data.pickupEstimateCount is int && data.pickupEstimateCount >= 0 && data.pickupEstimateCount <= 50000 &&
+             data.appLaunchCount is int && data.appLaunchCount >= 0 && data.appLaunchCount <= 100000 &&
+             data.totalNotificationCount is int && data.totalNotificationCount >= 0 && data.totalNotificationCount <= 100000 &&
+             data.topAppsSummary is string && data.topAppsSummary.size() <= 500 &&
+             data.topNotifAppsSummary is string && data.topNotifAppsSummary.size() <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'dailyScreenLimitMinutes', 'dailyFocusTargetMinutes',
+                         'neetTargetScore', 'neetExamDateIso', 'defaultCooldownSeconds',
+                         'currentStreakDays', 'bestStreakDays', 'lastFocusDateIso', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'dailyScreenLimitMinutes', 'dailyFocusTargetMinutes',
+                         'neetTargetScore', 'neetExamDateIso', 'defaultCooldownSeconds',
+                         'currentStreakDays', 'bestStreakDays', 'lastFocusDateIso', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'displayName', 'dailyScreenLimitMinutes', 'dailyFocusTargetMinutes',
+                           'neetTargetScore', 'neetExamDateIso', 'defaultCooldownSeconds', 'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'currentStreakDays', 'bestStreakDays', 'lastFocusDateIso', 'updatedAt'
+                         ])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Focus Sessions
+      match /focus_sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'taskTitle', 'presetType', 'subjectTag', 'plannedMinutes',
+                           'actualMinutes', 'breakMinutes', 'interruptionsCount', 'status',
+                           'dateIso', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'taskTitle', 'presetType', 'subjectTag', 'chapterId', 'chapterName',
+                           'plannedMinutes', 'actualMinutes', 'breakMinutes', 'interruptionsCount',
+                           'startedAtMillis', 'endedAtMillis', 'activeDurationSeconds', 'pauseDurationSeconds',
+                           'completedEarly', 'pauseResumeIntervalsJson', 'needsRecovery',
+                           'status', 'dateIso', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidFocusSession(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidFocusSession(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         existing().status in ['ACTIVE', 'PAUSED'] &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'interruptionsCount', 'actualMinutes', 'activeDurationSeconds',
+                             'pauseDurationSeconds', 'pauseResumeIntervalsJson', 'status', 'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'status', 'actualMinutes', 'activeDurationSeconds', 'pauseDurationSeconds',
+                             'endedAtMillis', 'interruptionsCount', 'completedEarly',
+                             'pauseResumeIntervalsJson', 'needsRecovery', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+
+      // App Block Rules
+      match /app_rules/{ruleId} {
+        allow get: if isOwner(userId) && isValidId(ruleId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'packageName', 'appLabel', 'blocked', 'strictMode',
+                           'studySessionBlock', 'dailyLimitMinutes', 'cooldownSeconds',
+                           'tempBlockUntilMillis', 'scheduleEnabled', 'scheduleStartMinute',
+                           'scheduleEndMinute', 'scheduleDaysCsv', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'packageName', 'appLabel', 'blocked', 'strictMode',
+                           'studySessionBlock', 'dailyLimitMinutes', 'cooldownSeconds',
+                           'tempBlockUntilMillis', 'scheduleEnabled', 'scheduleStartMinute',
+                           'scheduleEndMinute', 'scheduleDaysCsv', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidAppBlockRule(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(ruleId) &&
+                         isValidAppBlockRule(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().packageName == existing().packageName &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'appLabel', 'blocked', 'strictMode', 'studySessionBlock',
+                           'dailyLimitMinutes', 'cooldownSeconds', 'tempBlockUntilMillis',
+                           'scheduleEnabled', 'scheduleStartMinute', 'scheduleEndMinute',
+                           'scheduleDaysCsv', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(ruleId);
+      }
+
+      // Immutable Block & Override Audit Log
+      match /block_events/{eventId} {
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(eventId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'eventType', 'packageName', 'appLabel',
+                           'reason', 'durationMinutes', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'eventType', 'packageName', 'appLabel',
+                           'reason', 'durationMinutes', 'createdAt'
+                         ]) &&
+                         isValidBlockEventLog(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(eventId);
+      }
+
+      // NEET Syllabus Chapters
+      match /neet_chapters/{chapterId} {
+        allow get: if isOwner(userId) && isValidId(chapterId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(chapterId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'subject', 'unitName', 'chapterName', 'status',
+                           'revisionCount', 'confidenceLevel', 'studyMinutes', 'notes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'subject', 'unitName', 'chapterName', 'status',
+                           'revisionCount', 'confidenceLevel', 'studyMinutes', 'notes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidNeetChapter(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(chapterId) &&
+                         isValidNeetChapter(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'subject', 'unitName', 'chapterName', 'status',
+                           'revisionCount', 'confidenceLevel', 'studyMinutes', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(chapterId);
+      }
+
+      // Official NEET UG 2026 Syllabus Progress
+      match /syllabus_progress/{chapterId} {
+        allow get: if isOwner(userId) && isValidId(chapterId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(chapterId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'chapterId', 'classLevel', 'subject', 'chemistryBranch',
+                           'officialUnit', 'chapterName', 'status', 'completedTopicIds',
+                           'totalTopicCount', 'revisionCount', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'chapterId', 'classLevel', 'subject', 'chemistryBranch',
+                           'officialUnit', 'chapterName', 'status', 'completedTopicIds',
+                           'totalTopicCount', 'revisionCount', 'notes', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidNeetSyllabusProgress(incoming(), userId, chapterId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(chapterId) &&
+                         isValidNeetSyllabusProgress(incoming(), userId, chapterId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().chapterId == existing().chapterId &&
+                         incoming().classLevel == existing().classLevel &&
+                         incoming().subject == existing().subject &&
+                         incoming().chemistryBranch == existing().chemistryBranch &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'officialUnit', 'chapterName', 'status', 'completedTopicIds',
+                           'totalTopicCount', 'revisionCount', 'notes', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(chapterId);
+      }
+
+      // NEET Mock Tests
+      match /neet_tests/{testId} {
+        allow get: if isOwner(userId) && isValidId(testId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(testId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'testName', 'physicsScore', 'chemistryScore', 'biologyScore',
+                           'totalScore', 'accuracyPercent', 'dateIso', 'reflection', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'testName', 'physicsScore', 'chemistryScore', 'biologyScore',
+                           'totalScore', 'accuracyPercent', 'dateIso', 'reflection', 'createdAt'
+                         ]) &&
+                         isValidNeetMockTest(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(testId);
+      }
+
+      // Manual Usage Fallback Logs
+      match /manual_usage_logs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'appLabel', 'minutesSpent', 'dateIso', 'note', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'appLabel', 'minutesSpent', 'dateIso', 'note', 'createdAt'
+                         ]) &&
+                         isValidManualUsageLog(incoming(), userId);
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // Synchronized Real Device Daily Telemetry (keyed deterministically by YYYY-MM-DD)
+      match /device_daily_telemetry/{dateIso} {
+        allow get: if isOwner(userId) && isValidId(dateIso);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(dateIso) &&
+                         incoming().keys().hasAll([
+                           'userId', 'dateIso', 'timeZoneId', 'totalScreenTimeMs', 'unlockCount',
+                           'screenOnCount', 'screenOffCount', 'pickupEstimateCount', 'appLaunchCount',
+                           'totalNotificationCount', 'topAppsSummary', 'topNotifAppsSummary',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'dateIso', 'timeZoneId', 'totalScreenTimeMs', 'unlockCount',
+                           'screenOnCount', 'screenOffCount', 'pickupEstimateCount', 'appLaunchCount',
+                           'totalNotificationCount', 'topAppsSummary', 'topNotifAppsSummary',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDeviceDailyTelemetry(incoming(), userId, dateIso);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(dateIso) &&
+                         isValidDeviceDailyTelemetry(incoming(), userId, dateIso) &&
+                         incoming().userId == existing().userId &&
+                         incoming().dateIso == existing().dateIso &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'timeZoneId', 'totalScreenTimeMs', 'unlockCount', 'screenOnCount',
+                           'screenOffCount', 'pickupEstimateCount', 'appLaunchCount',
+                           'totalNotificationCount', 'topAppsSummary', 'topNotifAppsSummary',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(dateIso);
+      }
+    }
+  }
+}
